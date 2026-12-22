@@ -14,7 +14,10 @@ Your configuration needs one line, after the one that includes rpki-client's fil
     include "/var/lib/rpki-client/recovery*.conf";
 
 It can stay there for good: with the asterisk in it, BIRD passes over it as long as
-there is no such file. To undo everything, remove the file and reload.
+there is no such file. To undo everything, remove the file.
+
+Either way, run "birdc configure". BGP channels with "import table on" check their
+routes again by themselves; the others do after "birdc reload in all".
 
 BIRD can only add ROAs this way. The filters of the slurm.json, which take new ROAs
 for AS 0 out again, need an RTR server; a route with its own ROA back is Valid

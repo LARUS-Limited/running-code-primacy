@@ -94,6 +94,8 @@ If your BIRD includes the file that rpki-client writes, there is no RTR server t
 include "/var/lib/rpki-client/recovery*.conf";
 ```
 
+After `birdc configure`, BGP channels with `import table on` check their routes again by themselves; the others do after `birdc reload in all`.
+
 ### 4. Your signature
 
 If you got the same root, [say so](#witnesses).
