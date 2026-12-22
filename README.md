@@ -88,6 +88,8 @@ BIRD agrees with the simulation on all 24 verdicts
 
 Your own validator takes the same file: `routinator --exceptions out/slurm.json …` or `stayrtr -slurm out/slurm.json …`. [`lab/routinator.sh`](lab/routinator.sh) does it with the live RPKI, and [`lab/krill.sh`](lab/krill.sh) builds a trust anchor of its own and lets it do its worst with real certificates.
 
+If your BIRD includes the file that rpki-client writes, there is no RTR server to give a SLURM file to. `python3 scripts/bird.py out/slurm.json > recovery.conf` writes the ROAs in rpki-client's own form: include it after that file.
+
 ### 4. Your signature
 
 If you got the same root, [say so](#witnesses).
