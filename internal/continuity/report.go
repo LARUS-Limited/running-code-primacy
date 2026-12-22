@@ -59,6 +59,9 @@ func (res *Result) Report(s *state.State, routeSource string, routes int) string
 	if len(res.Others) > 0 {
 		paths(p, res.Others)
 	}
+	if res.Rivals > 0 {
+		p("  routes that go from Invalid to NotFound and compete with one that was Valid: %d", res.Rivals)
+	}
 	if res.Wide != nil {
 		course(p, res.Wide, "every route that is Valid through this registry alone")
 	}
@@ -66,6 +69,9 @@ func (res *Result) Report(s *state.State, routeSource string, routes int) string
 	p("\nSLURM file (RFC 8416): %d assertions, %d filters", len(r.File.Assertions.Prefix), len(r.File.Filters.Prefix))
 	if res.ASN != nil {
 		p("  %d for AS%d", len(r.Own), *res.ASN)
+		if len(r.Zero) > 0 {
+			p("  %d for AS 0 over the same addresses, as before", len(r.Zero))
+		}
 		if len(r.Others) > 0 {
 			p("  %d for other networks inside the same prefixes: without them the file would turn their routes Invalid", len(r.Others))
 		}
@@ -95,7 +101,7 @@ func paths(p func(string, ...any), m map[Path]int) {
 }
 
 func course(p func(string, ...any), l *Lapse, what string) {
-	p("\n  hours after the last renewal, %s", what)
+	p("\n  hours after the validation, %s", what)
 	p("  %5s %9s %9s %9s", "hours", rov.Valid, rov.Invalid, rov.NotFound)
 	done := false
 	for _, h := range l.Hours {

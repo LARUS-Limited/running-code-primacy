@@ -30,6 +30,7 @@ type Result struct {
 	Others   map[Path]int // routes of other networks that the event changes
 	Origins  int          // how many other networks those belong to
 	Harmed   int          // routes the file leaves worse off than the event did
+	Rivals   int          // routes that were Invalid, are NotFound now, and compete with one that was Valid
 	ZeroOnly map[Path]int // as0: the network's routes if its ROAs stayed in place
 	Course   *Lapse       // expire: the network's routes over time
 	Wide     *Lapse       // expire: all routes of the registry over time
@@ -52,7 +53,7 @@ func Simulate(s *state.State, sc Scenario, routes []rov.Route, comment string) (
 		return nil, err
 	}
 	interest := Interest(before, routes, sc.ASN)
-	res := &Result{Scenario: sc, Event: ev, Recovery: Recover(before, ev.After, sc.ASN, interest, comment)}
+	res := &Result{Scenario: sc, Event: ev, Recovery: Recover(before, ev.After, sc.Registry, sc.ASN, interest, comment)}
 	res.judge(before, ev.After, routes)
 	table := rov.New(before)
 	mine := routes
@@ -107,12 +108,26 @@ func (res *Result) judge(before, after []state.VRP, routes []rov.Route) {
 	tables := []*rov.Table{rov.New(before), rov.New(after), rov.New(res.Recovery.File.Apply(after))}
 	res.Own, res.Others = map[Path]int{}, map[Path]int{}
 	origins := map[uint32]bool{}
+	valid := map[netip.Prefix][]uint32{} // the origins of the routes that were Valid
+	var freed []rov.Route                // those that were Invalid and are NotFound
+	defer func() {
+		for _, r := range freed {
+			if rivals(valid, r) {
+				res.Rivals++
+			}
+		}
+	}()
 	for _, r := range routes {
 		p := Path{tables[0].Validate(r, nil), tables[1].Validate(r, nil), tables[2].Validate(r, nil)}
 		// A route the file takes back to its earlier state is not worse off, even if
 		// that state was Invalid: a hijack has to be Invalid again.
 		if rank[p.Loaded] < rank[p.After] && p.Loaded != p.Before {
 			res.Harmed++
+		}
+		if p.Before == rov.Valid {
+			valid[r.Prefix] = append(valid[r.Prefix], r.Origin)
+		} else if p.Before == rov.Invalid && p.After == rov.NotFound {
+			freed = append(freed, r)
 		}
 		own := res.ASN != nil && r.Origin == *res.ASN
 		switch {
@@ -127,6 +142,20 @@ func (res *Result) judge(before, after []state.VRP, routes []rov.Route) {
 		}
 	}
 	res.Origins = len(origins)
+}
+
+// rivals tells whether another AS had a Valid route for the same prefix or for
+// one around it: a router that accepts r can prefer it, and takes a more specific
+// one always.
+func rivals(valid map[netip.Prefix][]uint32, r rov.Route) bool {
+	for bits := r.Prefix.Bits(); bits > 0; bits-- {
+		for _, origin := range valid[netip.PrefixFrom(r.Prefix.Addr(), bits).Masked()] {
+			if origin != r.Origin {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // RoutesOf makes a route of every ROA: its own prefix, announced by its AS.

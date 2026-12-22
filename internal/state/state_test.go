@@ -171,6 +171,27 @@ func random(rnd *rand.Rand) *State {
 	return s
 }
 
+// The CSV of rpki-client, of Routinator and of the RIPE NCC's daily archive.
+func TestCSV(t *testing.T) {
+	for _, c := range []struct{ text, want string }{
+		{"ASN,IP Prefix,Max Length,Trust Anchor,Expires\nAS64500,10.0.0.0/8,16,ripe,1797830000\nAS0,2001:db8::/32,128,arin,1797830000\n",
+			"[{ripencc 10.0.0.0/8 16 64500} {arin 2001:db8::/32 128 0}]"},
+		{"ASN,IP Prefix,Max Length,Trust Anchor\r\nAS64500,10.0.0.0/8,8,ripe\r\n", "[{ripencc 10.0.0.0/8 8 64500}]"},
+		{"URI,ASN,IP Prefix,Max Length,Not Before,Not After\nrsync://x/y.roa,AS8283,91.208.34.0/24,24,2020-04-02 10:59:42,2021-07-01 00:00:00\nrsync://x/z.roa,AS1,10.0.0.0/8,,2020-04-02 10:59:42,2021-07-01 00:00:00\n",
+			"[{ 91.208.34.0/24 24 8283} { 10.0.0.0/8 8 1}]"},
+	} {
+		got, err := ParseVRPs([]byte(c.text))
+		if err != nil || fmt.Sprint(got) != c.want {
+			t.Errorf("%q: %v %v, want %s", c.text, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"", "x", "ASN,Prefix\n1,10.0.0.0/8\n", "ASN,IP Prefix,Max Length\nAS1,10.0.0.0/8,7\n", "ASN,IP Prefix,Max Length\nAS1,10.0.0.0/8\n", "ASN,IP Prefix,Max Length\nASx,10.0.0.0/8,8\n"} {
+		if _, err := ParseVRPs([]byte(bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
 func TestDiffs(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(3, 4))
 	for range 200 {

@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"encoding/asn1"
 	"encoding/base64"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -73,8 +74,21 @@ type about struct {
 }
 
 // decode walks the JSON that rpki-client (-j), Routinator (vrps -f json) or
-// StayRTR (its export) writes.
+// StayRTR (its export) writes, or a CSV.
 func decode(data []byte, each func(v VRP, expires int64)) (at about, err error) {
+	put := func(v VRP, expires int64) error {
+		if v.Prefix != v.Prefix.Masked() || v.MaxLen < v.Prefix.Bits() || v.MaxLen > v.Prefix.Addr().BitLen() {
+			return fmt.Errorf("impossible VRP %v maxLength %d", v.Prefix, v.MaxLen)
+		}
+		if v.TA == "ripe" {
+			v.TA = "ripencc"
+		}
+		each(v, expires)
+		return nil
+	}
+	if text := bytes.TrimSpace(data); len(text) > 0 && text[0] != '{' {
+		return at, decodeCSV(text, put)
+	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
 		return at, errors.New("validator output is not a JSON object")
@@ -114,13 +128,9 @@ func decode(data []byte, each func(v VRP, expires int64)) (at about, err error) 
 				if err := dec.Decode(&r); err != nil {
 					return at, err
 				}
-				if r.Prefix != r.Prefix.Masked() || r.MaxLength < r.Prefix.Bits() || r.MaxLength > r.Prefix.Addr().BitLen() {
-					return at, fmt.Errorf("impossible VRP %v maxLength %d", r.Prefix, r.MaxLength)
+				if err := put(VRP{r.TA, r.Prefix, r.MaxLength, uint32(r.ASN)}, r.Expires); err != nil {
+					return at, err
 				}
-				if r.TA == "ripe" {
-					r.TA = "ripencc"
-				}
-				each(VRP{r.TA, r.Prefix, r.MaxLength, uint32(r.ASN)}, r.Expires)
 			}
 			if _, err := dec.Token(); err != nil { // ]
 				return at, err
@@ -141,7 +151,46 @@ func decode(data []byte, each func(v VRP, expires int64)) (at about, err error) 
 	return at, nil
 }
 
-// ParseVRPs reads every VRP of a validator's JSON, whatever its trust anchor.
+// decodeCSV reads the CSV of the same validators, and the roas.csv that the
+// RIPE NCC archives for every day (https://ftp.ripe.net/rpki/). The columns go by
+// their names; only rpki-client and Routinator write the trust anchor.
+func decodeCSV(text []byte, put func(VRP, int64) error) error {
+	rows := csv.NewReader(bytes.NewReader(text))
+	head, err := rows.Read()
+	if err != nil {
+		return err
+	}
+	asn, prefix, length, ta := slices.Index(head, "ASN"), slices.Index(head, "IP Prefix"), slices.Index(head, "Max Length"), slices.Index(head, "Trust Anchor")
+	if min(asn, prefix, length) < 0 {
+		return errors.New("neither JSON with VRPs nor a CSV with the columns ASN, IP Prefix and Max Length")
+	}
+	for {
+		f, err := rows.Read()
+		if err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		p, e1 := netip.ParsePrefix(f[prefix])
+		a, e2 := strconv.ParseUint(strings.TrimPrefix(f[asn], "AS"), 10, 32)
+		v := VRP{Prefix: p, MaxLen: p.Bits(), ASN: uint32(a)}
+		var e3 error
+		if f[length] != "" { // a ROA without one allows the prefix alone
+			v.MaxLen, e3 = strconv.Atoi(f[length])
+		}
+		if ta >= 0 {
+			v.TA = f[ta]
+		}
+		if err := errors.Join(e1, e2, e3); err != nil {
+			return err
+		}
+		if err := put(v, 0); err != nil {
+			return err
+		}
+	}
+}
+
+// ParseVRPs reads every VRP a validator wrote, whatever its trust anchor.
 func ParseVRPs(data []byte) (out []VRP, err error) {
 	_, err = decode(data, func(v VRP, _ int64) { out = append(out, v) })
 	return out, err

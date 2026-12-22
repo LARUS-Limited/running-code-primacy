@@ -217,7 +217,7 @@ func TestRecoverEverywhere(t *testing.T) {
 			if !everything {
 				interest = Interest(before, nil, &as)
 			}
-			r := Recover(before, now, &as, interest, "")
+			r := Recover(before, now, "", &as, interest, "")
 			text, err := r.File.Text()
 			if err != nil {
 				t.Fatal(err)
@@ -242,9 +242,55 @@ func TestRecoverEverywhere(t *testing.T) {
 		}
 		// For everyone at once the file gives back exactly the earlier VRPs, and
 		// leaves the newer ROAs of routable networks in place.
-		f := Recover(before, now, nil, nil, "").File
-		if a, b := set(f.Apply(now)), set(slices.Concat(before, newer)); fmt.Sprint(a) != fmt.Sprint(b) {
+		f := Recover(before, now, "", nil, nil, "").File
+		if a, b := set(f.Apply(now), ""), set(slices.Concat(before, newer), ""); fmt.Sprint(a) != fmt.Sprint(b) {
 			t.Fatalf("round %d: recovering everything gives %v, want %v", round, a, b)
+		}
+	}
+}
+
+// A holder closes 10.0.0.0/16 with a ROA for AS 0 and opens two /24s, one of them
+// for its customer. When all of it is lost, all of it comes back for AS 1: else a
+// hijack of the closed part, Invalid until then, would be let in.
+func TestOwnZeroComesBack(t *testing.T) {
+	s := world(t, "ripencc|10.0.0.0/16|16|0", "ripencc|10.0.4.0/24|24|1", "ripencc|10.0.5.0/24|24|2")
+	r := play(t, s, Scenario{Registry: "ripencc", Mode: Expire, ASN: asn(1)}, "1 10.0.4.0/24\n2 10.0.5.0/24\n666 10.0.9.0/24\n666 10.0.4.0/24")
+	if len(r.Recovery.Own) != 1 || len(r.Recovery.Zero) != 1 || len(r.Recovery.Others) != 1 || r.Harmed != 0 {
+		t.Errorf("own %v, AS 0 %v, others %v, harmed %d", r.Recovery.Own, r.Recovery.Zero, r.Recovery.Others, r.Harmed)
+	}
+	if r.Others[Path{rov.Invalid, rov.NotFound, rov.Invalid}] != 2 || r.Others[Path{rov.Valid, rov.NotFound, rov.Valid}] != 1 {
+		t.Errorf("others %v", r.Others)
+	}
+	// Of the two hijacks one is for a prefix that has a Valid route.
+	if r.Rivals != 1 {
+		t.Errorf("%d rivals", r.Rivals)
+	}
+}
+
+// Undoing one registry's part leaves every other registry's as it is now, for
+// hundreds of random states: what comes out is that registry's old VRPs and the
+// others' new ones.
+func TestOneRegistryAlone(t *testing.T) {
+	rnd := rand.New(rand.NewPCG(7, 8))
+	some := func(n int) (out []state.VRP) {
+		for range rnd.IntN(n) {
+			p, _ := netip.AddrFrom4([4]byte{10, 0, byte(rnd.IntN(4)) << 6, 0}).Prefix(16 + rnd.IntN(3))
+			out = append(out, state.VRP{TA: []string{"arin", "ripencc"}[rnd.IntN(2)], Prefix: p, MaxLen: p.Bits(), ASN: uint32(rnd.IntN(3))})
+		}
+		return out
+	}
+	for round := range 2000 {
+		before, now := some(9), some(9)
+		want := set(before, "ripencc")
+		was := set(before, "")
+		for _, v := range now {
+			if v.TA == "arin" || v.ASN != 0 || was[bare(v)] {
+				want[bare(v)] = true
+			}
+		}
+		f := Recover(before, now, "ripencc", nil, nil, "").File
+		if got := set(f.Apply(now), ""); fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("round %d\nbefore %v\nnow %v\ngot  %v\nwant %v", round, before, now, got, want)
 		}
 	}
 }

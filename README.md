@@ -88,7 +88,11 @@ BIRD agrees with the simulation on all 24 verdicts
 
 Your own validator takes the same file: `routinator --exceptions out/slurm.json …` or `stayrtr -slurm out/slurm.json …`. [`lab/routinator.sh`](lab/routinator.sh) does it with the live RPKI, and [`lab/krill.sh`](lab/krill.sh) builds a trust anchor of its own and lets it do its worst with real certificates.
 
-If your BIRD includes the file that rpki-client writes, there is no RTR server to give a SLURM file to. `python3 scripts/bird.py out/slurm.json > recovery.conf` writes the ROAs in rpki-client's own form: include it after that file.
+If your BIRD includes the file that rpki-client writes, there is no RTR server to give a SLURM file to. [`scripts/bird.py`](scripts/bird.py) turns it into a file of the same form. Your configuration needs one line, after the one for rpki-client's file, and can keep it for good: while there is no such file, BIRD passes over it.
+
+```
+include "/var/lib/rpki-client/recovery*.conf";
+```
 
 ### 4. Your signature
 
@@ -104,15 +108,17 @@ If you got the same root, [say so](#witnesses).
 
 ROAs for AS 0 alone, while your certificate stands, leave your routes with a ROA Valid and turn those without one Invalid.
 
-The size of it, on the state of 2026-12-21 and the routes that at least 10 RIS peers see:
+The size of it, on the state of 2026-12-21 and the routes that at least 10 RIS peers saw on 22 December at 14:31 UTC:
 
-| Registry | Routes that lose their ROA (`expire`, `revoke`) | Routes that turn Invalid (`as0`) | If signing stops: first route without its ROA | All of them |
-|---|---:|---:|---:|---:|
-| AFRINIC | 45,593 | 64,337 | 8 h 48 min | 43 h 14 min |
-| APNIC | 322,299 | 389,167 | 7 h 26 min | 166 h 44 min |
-| ARIN | 206,125 | 360,876 | 7 h 38 min | 56 h 28 min |
-| LACNIC | 146,597 | 202,830 | 35 min | 89 h 02 min |
-| RIPE NCC | 327,402 | 397,738 | 5 h 41 min | 18 h 29 min |
+| Registry | Routes that lose their ROA (`expire`, `revoke`) | Routes that turn Invalid (`as0`) | When the registry stops signing, the last of its ROAs is gone within |
+|---|---:|---:|---:|
+| AFRINIC | 45,593 | 64,337 | 48 hours |
+| APNIC | 322,299 | 389,167 | 168 hours |
+| ARIN | 206,125 | 360,876 | 72 hours |
+| LACNIC | 146,597 | 202,830 | 144 hours |
+| RIPE NCC | 327,402 | 397,738 | 24 hours |
+
+So long do each registry's own manifests and CRLs run from signature to end.
 
 [docs/FAILURES.md](docs/FAILURES.md) has the reasons, the RFCs, the measurements and what the recovery file does and leaves to you.
 
@@ -120,25 +126,41 @@ The size of it, on the state of 2026-12-21 and the routes that at least 10 RIS p
 
 `runningcode` below is the program in the image; `go install ./cmd/runningcode` puts it on your machine.
 
-Give the program the files of the last intact day (a directory like `sample/2026-12-21`) and what your validator holds now, as JSON:
+**For your own routers** it takes what your validator held before and what it holds now, as JSON or CSV. `-rir` undoes what happened at one registry and leaves the other four as they are now:
 
 ```sh
-runningcode continuity recover -state sample/2026-12-21 -now vrps-now.json -asn 3333 -out out
+runningcode continuity recover -rir ripencc -state vrps-before.json -now vrps-now.json -out out
 ```
 
-Load `slurm.json`, export the VRPs of your validator once more, and compare them with the `routes.csv` of a simulation you made for your network in quieter times:
+Load `out/slurm.json`, and your routers go on rejecting what they rejected before.
+
+**For the networks that hear your routes** make one for your AS number, from the files of the last intact day (a directory like `sample/2026-12-21`):
+
+```sh
+runningcode continuity recover -rir ripencc -state sample/2026-12-21 -now vrps-now.json -asn 3333 -out out
+```
+
+It comes with a proof. An upstream, a peer or an exchange can check that each assertion was in the state on that day, and needs to trust neither you nor the registry of today:
+
+```sh
+runningcode continuity verify -slurm slurm.json -proof proof.json -entry log/2026-12-21 -signers OPERATORS
+```
+
+**To see that it worked**, export the VRPs of your validator once more and compare them with the `routes.csv` of a simulation you made for your network in quieter times. The program counts the routes that are not back where they were, and names the first ten:
 
 ```sh
 runningcode continuity check -vrps vrps-loaded.json -routes routes.csv -column before
 ```
 
-It counts the routes that are not back where they were before the failure, and names the first ten.
-
-The file works in every network that loads it. That is what the proof is for: an upstream, a peer or an exchange can check that each assertion was in the state on the last intact day, and needs to trust neither you nor the registry of today:
+**Try it on a day when it did happen.** On 1 April 2020 the RIPE NCC's software [deleted 2,669 ROAs](https://lists.ripe.net/pipermail/routing-wg/2020-April/004072.html). Its archive holds what stood in the morning before and in the morning after:
 
 ```sh
-runningcode continuity verify -slurm slurm.json -proof proof.json -entry log/2026-12-21 -signers OPERATORS
+for d in 01 02; do curl -s https://ftp.ripe.net/rpki/ripencc.tal/2020/04/$d/roas.csv.xz | xz -d > roas-$d.csv; done
+docker run --rm --network none --user "$(id -u)" -v "$PWD:/w" running-code-primacy \
+  continuity recover -state /w/roas-01.csv -now /w/roas-02.csv -out /w/out
 ```
+
+`out/slurm.json` brings back the 2,568 VRPs that are in the one and not in the other. Add `-asn` for those of one network.
 
 ## A mirror of your own
 
@@ -169,7 +191,9 @@ ssh-keygen -Y sign -n state-witness -f ~/.ssh/id_ed25519 statements/2026-12-21/a
 echo "as64500 $(cut -d' ' -f1,2 ~/.ssh/id_ed25519.pub) Example Network, AS64500" >> WITNESSES
 ```
 
-If you got another root, open an issue with your statement. That is worth even more.
+`-basis` says what you checked yourself. To vouch for the VRPs as well, make them from the certificates first: `scripts/replay-rpki.sh 2026-12-21 1797831086 replay`, 1 GB to download. The name can be your own instead of your network's.
+
+Only want to say what you got? An issue with the root is enough. If it is another root, that is worth even more.
 
 ## Where it stands in the theory
 

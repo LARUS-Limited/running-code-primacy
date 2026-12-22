@@ -169,8 +169,9 @@ func writeRecovery(dir string, s *state.State, r *continuity.Recovery, prove boo
 
 func recoverNow(fs *flag.FlagSet, args []string) error {
 	var asn asnFlag
-	dir := fs.String("state", "", "the last intact state, a day's files, or just the JSON of a validator from before the event")
-	now := fs.String("now", "", "the VRPs of a validator now, as JSON")
+	dir := fs.String("state", "", "the last intact state, a day's files, or just the VRPs of a validator from before the event, as JSON or CSV")
+	now := fs.String("now", "", "the VRPs of a validator now, as JSON or CSV")
+	rir := fs.String("rir", "", "undo only what happened at this registry and leave the changes at the others (default: all of them)")
 	fs.Var(&asn, "asn", "the network to recover (default: all)")
 	file := fs.String("routes", "", "routes the network announces without a ROA, to filter AS 0 ROAs over them")
 	out := fs.String("out", "", "directory for slurm.json and proof.json")
@@ -197,15 +198,26 @@ func recoverNow(fs *flag.FlagSet, args []string) error {
 	if err != nil {
 		return err
 	}
+	if *rir == "ripe" {
+		*rir = "ripencc"
+	}
+	if *rir != "" && !slices.ContainsFunc(before, func(v state.VRP) bool { return v.TA == *rir }) {
+		return fmt.Errorf("%s has no VRPs of %q", *dir, *rir)
+	}
 	var routes []rov.Route
 	if *file != "" {
 		if routes, err = readRoutes(*file, 0); err != nil {
 			return err
 		}
 	}
-	r := continuity.Recover(before, held, asn.n, continuity.Interest(before, routes, asn.n), comment)
-	fmt.Printf("%d assertions (%d of them for other networks inside the same prefixes), %d filters\n",
-		len(r.File.Assertions.Prefix), len(r.Others), len(r.File.Filters.Prefix))
+	r := continuity.Recover(before, held, *rir, asn.n, continuity.Interest(before, routes, asn.n), comment)
+	fmt.Printf("%d assertions, %d filters\n", len(r.File.Assertions.Prefix), len(r.File.Filters.Prefix))
+	if len(r.Zero) > 0 {
+		fmt.Printf("%d of the assertions are for AS 0 over the same addresses, as before\n", len(r.Zero))
+	}
+	if len(r.Others) > 0 {
+		fmt.Printf("%d of the assertions are for other networks inside the same prefixes\n", len(r.Others))
+	}
 	if len(r.Newer) > 0 {
 		fmt.Printf("%d ROAs of other networks over the same addresses are newer than the state. They stay; filter those you do not know:\n", len(r.Newer))
 		for _, v := range r.Newer {
@@ -227,7 +239,7 @@ func readVRPs(file string) ([]state.VRP, error) {
 }
 
 func check(fs *flag.FlagSet, args []string) error {
-	file := fs.String("vrps", "", "the VRPs that a validator or an RTR server hands out, as JSON")
+	file := fs.String("vrps", "", "the VRPs that a validator or an RTR server hands out, as JSON or CSV")
 	routes := fs.String("routes", "", "routes.csv of a simulation")
 	column := fs.String("column", "with_slurm", "the column they should match: before, after or with_slurm")
 	if err := parse(fs, args, "vrps", "routes"); err != nil {

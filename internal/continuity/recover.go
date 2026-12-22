@@ -19,10 +19,13 @@ func bare(v state.VRP) state.VRP {
 	return v
 }
 
-func set(vrps []state.VRP) map[state.VRP]bool {
+// set takes the VRPs of one registry, or of all of them if registry is empty.
+func set(vrps []state.VRP, registry string) map[state.VRP]bool {
 	m := make(map[state.VRP]bool, len(vrps))
 	for _, v := range vrps {
-		m[bare(v)] = true
+		if registry == "" || v.TA == registry {
+			m[bare(v)] = true
+		}
 	}
 	return m
 }
@@ -31,24 +34,29 @@ func set(vrps []state.VRP) map[state.VRP]bool {
 type Recovery struct {
 	File   *slurm.File
 	Own    []state.VRP // VRPs of the network asked for
+	Zero   []state.VRP // VRPs for AS 0 that were there before, over the same addresses
 	Others []state.VRP // VRPs of other networks that have to come back with them
 	Newer  []state.VRP // VRPs of other networks over the same addresses that are newer than the state
 }
 
 // Recover makes the SLURM file that leads from the VRPs relying parties hold now
 // back to those of the last intact state, for one network or (asn nil) for all.
+// Given a registry, it undoes only what happened there: what the others changed
+// since stays.
 //
 // VRPs that went are asserted. Bringing back only the network's own would turn
 // other networks' routes inside its prefixes from NotFound to Invalid, so every
 // lost VRP that shares routes with an asserted one is asserted as well.
 //
-// New VRPs for AS 0 over the addresses of interest are filtered. New VRPs for a
-// routable AS are not: each may be a rival's or a customer's, which only the
-// network can tell. They are listed in Newer. Its own routes are Valid either way.
-func Recover(before, now []state.VRP, asn *uint32, interest []netip.Prefix, comment string) *Recovery {
-	was, is := set(before), set(now)
+// Holders sign for AS 0 too, to close addresses they do not announce. Such VRPs
+// over the addresses of interest come back as they were; new ones are filtered.
+// New VRPs for a routable AS are not: each may be a rival's or a customer's, which
+// only the network can tell. They are listed in Newer. Its own routes are Valid
+// either way.
+func Recover(before, now []state.VRP, registry string, asn *uint32, interest []netip.Prefix, comment string) *Recovery {
+	was, is := set(before, ""), set(now, "")
 	var lost []state.VRP
-	for v := range was {
+	for v := range set(before, registry) {
 		if !is[v] {
 			lost = append(lost, v)
 		}
@@ -64,7 +72,7 @@ func Recover(before, now []state.VRP, asn *uint32, interest []netip.Prefix, comm
 		}
 	}
 	for _, v := range lost {
-		if asn == nil || v.ASN == *asn {
+		if asn == nil || v.ASN == *asn || v.ASN == 0 && touches(interest, v.Prefix) {
 			assert(v)
 		}
 	}
@@ -84,13 +92,23 @@ func Recover(before, now []state.VRP, asn *uint32, interest []netip.Prefix, comm
 		}
 	}
 
+	stays := map[state.VRP]bool{} // what another registry says now
+	if registry != "" {
+		for _, v := range now {
+			if v.TA != registry {
+				stays[bare(v)] = true
+			}
+		}
+	}
 	var filters []slurm.Filter
 	r := &Recovery{}
 	for v := range is {
 		switch {
 		case was[v] || asn != nil && !touches(interest, v.Prefix):
 		case v.ASN == 0:
-			filters = append(filters, slurm.Filter{Prefix: &v.Prefix, ASN: &v.ASN, Comment: comment})
+			if !stays[v] {
+				filters = append(filters, slurm.Filter{Prefix: &v.Prefix, ASN: &v.ASN, Comment: comment})
+			}
 		case asn != nil && v.ASN != *asn:
 			r.Newer = append(r.Newer, v)
 		}
@@ -98,13 +116,13 @@ func Recover(before, now []state.VRP, asn *uint32, interest []netip.Prefix, comm
 	slices.SortFunc(r.Newer, compareVRP)
 	slices.SortFunc(filters, func(a, b slurm.Filter) int { return rov.ComparePrefix(*a.Prefix, *b.Prefix) })
 	filters = slices.CompactFunc(filters, func(a, b slurm.Filter) bool { return *a.Prefix == *b.Prefix })
-	// A filter also takes older VRPs for AS 0 inside its prefix: those stay.
+	// A filter also takes the VRPs for AS 0 inside its prefix that are to stay.
 	if len(filters) > 0 {
 		t := rov.New(now)
 		for _, f := range filters {
 			for _, near := range []func(func(int) bool){t.Covering(*f.Prefix), t.Within(*f.Prefix)} {
 				for i := range near {
-					if v := bare(now[i]); was[v] && f.Matches(v) {
+					if v := bare(now[i]); (was[v] || stays[v]) && f.Matches(v) {
 						back[v] = true
 					}
 				}
@@ -119,9 +137,12 @@ func Recover(before, now []state.VRP, asn *uint32, interest []netip.Prefix, comm
 	}
 	slices.SortFunc(all, compareVRP)
 	for _, v := range all {
-		if asn == nil || v.ASN == *asn {
+		switch {
+		case asn == nil || v.ASN == *asn:
 			r.Own = append(r.Own, v)
-		} else {
+		case v.ASN == 0:
+			r.Zero = append(r.Zero, v)
+		default:
 			r.Others = append(r.Others, v)
 		}
 		n := v.MaxLen
