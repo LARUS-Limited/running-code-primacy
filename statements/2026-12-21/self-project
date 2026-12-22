@@ -1,0 +1,5 @@
+number-resource state witness v1
+date: 2026-12-21
+root: sha256:bfd3c2446a8a387c93b84b24df866a7536fd11da063fab08b73e7ad5af1ab23f
+witness: self-project
+basis: registry files downloaded from the registries, VRPs validated by rpki-client from the archived certificates

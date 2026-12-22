@@ -1,0 +1,40 @@
+# Copyright Lu Heng (卢恒), heng.lu
+# SPDX-License-Identifier: Apache-2.0
+name: same root
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The same files have to give the same root on every kind of machine.
+  same-root:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - name: The sample days, recomputed
+        run: go run ./cmd/runningcode sample -dir sample -signers OPERATORS
+      - name: The same root from the Python program
+        if: runner.os != 'Windows'
+        run: |
+          for day in 2026-12-20 2026-12-21; do
+            python3 scripts/root.py sample/$day | tee root.txt
+            grep -qx "$(grep '^root: ' sample/log/$day | tr -d :  | sed 's/ sha256/ sha256:/')" root.txt
+          done
+      - name: The witnesses
+        run: go run ./cmd/runningcode witness verify

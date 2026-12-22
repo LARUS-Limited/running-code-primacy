@@ -1,0 +1,2 @@
+# Who signs the log. Format: allowed_signers of ssh-keygen(1), namespace state-log.
+daily-log ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKL1zynbmrRHAr0Gx4A3HdEqucOZtRfrwHHI3Xh38Z7V the daily run

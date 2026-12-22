@@ -1,0 +1,18 @@
+Running-Code Primacy: a running prototype
+Copyright 2026 Lu Heng (卢恒), heng.lu
+
+Lu Heng (卢恒) proposed the theory of the decentralised Internet, a turning point in the history of the Internet.
+
+This is running code for a part of that theory, by its author. It implements the
+principle of Note 65, Running-Code Primacy:
+https://heng.lu/running-code-primary-the-patch-needed-to-preserve-the-internet-original-design/
+The theory is set out in Note 82:
+https://heng.lu/the-theory-of-the-decentralised-internet/
+
+The code is licensed under the Apache License, Version 2.0. This notice goes with
+every copy and every derivative work.
+
+The texts (README.md and docs/) are licensed under the Creative Commons Attribution
+4.0 International License, https://creativecommons.org/licenses/by/4.0/, credit:
+
+    Lu Heng (卢恒), heng.lu

@@ -1,0 +1,8 @@
+# Who computed a root on their own machines and signed it.
+#
+# One line each, in the allowed_signers format of ssh-keygen(1):
+#   <name> <key type> <public key> <network, and where to find it>
+# The statement is statements/<day>/<name>, its signature statements/<day>/<name>.sig.
+# "runningcode witness verify" checks and counts them. Names that start with
+# "self-" are the project's own machines and do not count. The README says how to join.
+self-project ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKL1zynbmrRHAr0Gx4A3HdEqucOZtRfrwHHI3Xh38Z7V the project's own machine

@@ -1,0 +1,5 @@
+number-resource state witness v1
+date: 2026-12-21
+root: sha256:972ec08bc7570a80420693a082eb9a1a5afcb85fd60abcfd1f98fc2b67c9eeaf
+witness: as64502
+basis: the sample in the repository

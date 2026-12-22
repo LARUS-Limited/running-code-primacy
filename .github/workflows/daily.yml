@@ -1,0 +1,114 @@
+# Copyright Lu Heng (卢恒), heng.lu
+# SPDX-License-Identifier: Apache-2.0
+#
+# Adds a day to the log: the registries' files, the VRPs from a validator run
+# here, the root, the differences, the signature. The log goes to the branch "log",
+# the files it was computed from to the release "log-<date>".
+#
+# It runs the same in a fork: switch Actions on there and enable this workflow, for
+# GitHub turns scheduled ones off in forks, and you have a mirror of your own. To
+# sign your log, put a key into the secret LOG_SIGNING_KEY (ssh-keygen -t ed25519)
+# and its public half into OPERATORS.
+name: daily
+
+on:
+  schedule:
+    - cron: "40 1 * * *" # all five files of a day are out by 00:20 UTC of the next
+  workflow_dispatch:
+    inputs:
+      date:
+        description: The day, YYYY-MM-DD (empty for yesterday)
+      log:
+        description: The branch of the log
+        default: log
+
+concurrency: daily
+
+permissions:
+  contents: write
+
+env:
+  LOG: ${{ inputs.log || 'log' }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  day:
+    # In a private repository only when started by hand.
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go build -trimpath ./cmd/runningcode
+
+      - name: The log so far
+        env:
+          DAY: ${{ inputs.date }}
+        run: |
+          day=${DAY:-$(date -u -d yesterday +%F)}
+          echo "day=$day" >> "$GITHUB_ENV"
+          if git ls-remote --exit-code origin "refs/heads/$LOG" >/dev/null; then
+            git fetch -q --depth 1 origin "refs/heads/$LOG"
+            git worktree add -q data FETCH_HEAD
+            last=$(ls data/log | grep -v sig | tail -1)
+            [ "$last" \< "$day" ] || { echo "the log already ends at $last"; exit 1; }
+            gh release download "$LOG-$last" -p state.tar.gz -O - | tar -xzf - -C data
+          else # a new log starts with the sample days
+            git worktree add -q --detach data
+            git -C data switch -q --orphan start
+            for d in 2026-12-20 2026-12-21; do
+              ./runningcode mirror build -in sample/$d -data data >/dev/null
+              cmp data/log/$d sample/log/$d
+              cp sample/log/$d.sig data/log/
+            done
+            echo /state > data/.gitignore
+          fi
+
+      - name: The registries' files
+        run: ./runningcode mirror fetch -date "$day" -out in || echo "::warning::a file is missing; its part of the state stays at its last intact day"
+
+      - uses: actions/cache@v6
+        with:
+          path: cache
+          key: rpki-${{ env.day }}-${{ github.run_id }}
+          restore-keys: rpki-
+      - name: The VRPs, from our own validator
+        run: scripts/validate.sh cache in/vrps.json || echo "::warning::no VRPs today; they stay as they were last validated"
+
+      - name: Add the day, sign it, check the whole log
+        env:
+          KEY: ${{ secrets.LOG_SIGNING_KEY }}
+        run: |
+          ./runningcode mirror build -in in -data data -date "$day"
+          if [ -n "$KEY" ]; then
+            (umask 077 && printf '%s\n' "$KEY" > "$RUNNER_TEMP/key")
+            ssh-keygen -q -Y sign -f "$RUNNER_TEMP/key" -n state-log "data/log/$day"
+            ./runningcode mirror verify -data data -signers OPERATORS
+          else
+            ./runningcode mirror verify -data data
+          fi
+          sed -n '1,14p' "data/changes/$day.txt" 2>/dev/null || true
+
+      - name: Publish the files, then the log
+        run: |
+          for f in in/*; do case $f in *.gz | *.bz2) ;; *) bzip2 -9 "$f" ;; esac; done
+          tar -C data -czf state.tar.gz state
+          how="Unpacked into a directory, they give its root:"
+          run="runningcode mirror root -in <directory>"
+          if grep '^component: ' "data/log/$day" | grep -qv "as-of $day\$"; then
+            how="Some parts are older, because no intact file came for them: \`as-of\` in the entry says since when. On the log and the state of the day before, the files give its root:"
+            run="runningcode mirror build -in <directory> -data <log and state>"
+          fi
+          { echo "The files that the entry of $day in the branch \`$LOG\` was computed from. $how"
+            echo; echo '```'; echo "$run"; grep '^root: ' "data/log/$day"; echo '```'; } > notes.md
+          gh release create "$LOG-$day" --title "$day" --notes-file notes.md --latest=false in/* state.tar.gz ||
+            gh release upload "$LOG-$day" --clobber in/* state.tar.gz
+          cd data
+          git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "$day $(sed -n 's/^root: //p' "log/$day")"
+          cd ..
+          git push -q origin "$(git -C data rev-parse HEAD):refs/heads/$LOG"

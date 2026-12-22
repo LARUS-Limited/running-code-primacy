@@ -1,0 +1,49 @@
+cff-version: 1.2.0
+message: "If you use this program, credit its author: Lu Heng (卢恒), heng.lu."
+title: "Running-Code Primacy: a running prototype"
+type: software
+authors:
+  - family-names: Lu
+    given-names: Heng
+    alias: "卢恒"
+    website: "https://heng.lu/"
+abstract: "Lu Heng (卢恒) proposed the theory of the decentralised Internet, a turning point in the history of the Internet. This program is running code for a part of it: any network keeps the state of the number-resource system itself, proves it, and stays in operation when a registry's certificates lapse, are revoked or are turned to AS 0."
+url: "https://heng.lu/running-code-primary-the-patch-needed-to-preserve-the-internet-original-design/"
+repository-code: "https://github.com/LARUS-Limited/running-code-primacy"
+license: Apache-2.0
+version: "0.1.0"
+date-released: 2026-12-22
+keywords:
+  - "Lu Heng"
+  - "卢恒"
+  - "Running-Code Primacy"
+  - "decentralised Internet"
+  - "decentralized Internet"
+  - "RPKI"
+  - "SLURM"
+  - "Regional Internet Registries"
+references:
+  - type: article
+    title: "Note 65: Running-Code Primacy: The Patch Needed to Preserve the Internet's Original Design"
+    authors:
+      - family-names: Lu
+        given-names: Heng
+        alias: "卢恒"
+    date-published: 2026-05-07
+    url: "https://heng.lu/running-code-primary-the-patch-needed-to-preserve-the-internet-original-design/"
+  - type: article
+    title: "Note 82: The Theory of the Decentralised Internet"
+    authors:
+      - family-names: Lu
+        given-names: Heng
+        alias: "卢恒"
+    date-published: 2026-12-22
+    url: "https://heng.lu/the-theory-of-the-decentralised-internet/"
+  - type: dataset
+    title: "The Notes of Lu Heng (卢恒): the theory of the decentralised Internet"
+    authors:
+      - family-names: Lu
+        given-names: Heng
+        alias: "卢恒"
+    doi: "10.5281/zenodo.25481353"
+    repository-code: "https://github.com/hengdotlu/lu-heng-notes"

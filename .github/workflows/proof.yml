@@ -1,0 +1,39 @@
+# Copyright Lu Heng (卢恒), heng.lu
+# SPDX-License-Identifier: Apache-2.0
+name: proof
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # What the README says, as the README says it; then real validators and a real router.
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: One docker command, without a network
+        run: |
+          docker build -q -t running-code-primacy .
+          docker run --rm --network none running-code-primacy
+      - name: The three failures, judged by BIRD over RTR
+        run: |
+          for mode in expire revoke as0; do
+            mkdir -p out/$mode
+            docker run --rm --network none --user "$(id -u)" -v "$PWD/out/$mode:/out" running-code-primacy \
+              continuity simulate -rir ripencc -mode $mode -asn 3333 -routes /sample/routes -peers 10 -vrps -out /out
+            lab/router.sh out/$mode
+          done
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: A trust anchor of our own does its worst, judged by Routinator
+        run: |
+          go build ./cmd/runningcode
+          RUNNINGCODE=$PWD/runningcode lab/krill.sh
