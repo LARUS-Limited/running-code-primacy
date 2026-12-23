@@ -15,7 +15,7 @@ on:
   schedule:
     # All five files of a day are out by 00:20 UTC of the next. GitHub starts some
     # scheduled runs hours late and drops others, so there are five: the first adds
-    # the day, the rest find it there.
+    # the day, the rest find it there. After a day without any, they catch up.
     - cron: "40 1,5,9,13,17 * * *"
   workflow_dispatch:
     inputs:
@@ -58,6 +58,7 @@ jobs:
             git worktree add -q data FETCH_HEAD
             last=$(ls data/log | grep -v sig | tail -1)
             [ "$last" \< "$day" ] || { echo "::notice::the log already ends at $last"; exit; }
+            day=${DAY:-$(date -u -d "$last + 1 day" +%F)} # no day is left out
             gh release download "$LOG-$last" -p state.tar.gz -O - | tar -xzf - -C data
           else # a new log starts with the sample days
             git worktree add -q --detach data
