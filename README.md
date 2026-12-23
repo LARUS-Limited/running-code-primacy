@@ -168,7 +168,7 @@ docker run --rm --network none --user "$(id -u)" -v "$PWD:/w" running-code-prima
 
 [`.github/workflows/daily.yml`](.github/workflows/daily.yml) adds a day to the log every night: it downloads the five files, runs its own validator, computes the root and the differences, signs, checks the whole log and publishes everything. The log is the branch `log`; the files behind each root are in the release of that day.
 
-Fork the repository (`main` alone is enough), switch Actions on, and enable the workflow `daily`: GitHub turns scheduled ones off in every fork. From the next night you have an independent mirror with its own history. Add a key and it signs. On a machine of yours the same is three commands:
+Fork the repository (`main` alone is enough), switch Actions on, enable the workflow `daily`, which GitHub turns off in every fork, and start it with *Run workflow*. Ten minutes later you have an independent mirror with its own history, and every night adds a day. Put a key into the secret `LOG_SIGNING_KEY` and its public half into [`OPERATORS`](OPERATORS), and it signs. On a machine of yours the same is three commands:
 
 ```sh
 runningcode mirror fetch -date 2026-12-22 -out in
