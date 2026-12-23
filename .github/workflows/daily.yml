@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       date:
-        description: The day, YYYY-MM-DD (empty for yesterday)
+        description: The day, YYYY-MM-DD (empty for the last one whose files are all out)
       log:
         description: The branch of the log
         default: log
@@ -51,7 +51,8 @@ jobs:
         env:
           DAY: ${{ inputs.date }}
         run: |
-          day=${DAY:-$(date -u -d yesterday +%F)}
+          # Before 01:00 UTC not all files of yesterday are out: then it is the day before.
+          day=${DAY:-$(date -u -d '25 hours ago' +%F)}
           if git ls-remote --exit-code origin "refs/heads/$LOG" >/dev/null; then
             git fetch -q --depth 1 origin "refs/heads/$LOG"
             git worktree add -q data FETCH_HEAD
