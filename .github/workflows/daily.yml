@@ -13,7 +13,10 @@ name: daily
 
 on:
   schedule:
-    - cron: "40 1 * * *" # all five files of a day are out by 00:20 UTC of the next
+    # All five files of a day are out by 00:20 UTC of the next. GitHub starts some
+    # scheduled runs hours late and drops others, so there are five: the first adds
+    # the day, the rest find it there.
+    - cron: "40 1,5,9,13,17 * * *"
   workflow_dispatch:
     inputs:
       date:
@@ -49,12 +52,11 @@ jobs:
           DAY: ${{ inputs.date }}
         run: |
           day=${DAY:-$(date -u -d yesterday +%F)}
-          echo "day=$day" >> "$GITHUB_ENV"
           if git ls-remote --exit-code origin "refs/heads/$LOG" >/dev/null; then
             git fetch -q --depth 1 origin "refs/heads/$LOG"
             git worktree add -q data FETCH_HEAD
             last=$(ls data/log | grep -v sig | tail -1)
-            [ "$last" \< "$day" ] || { echo "the log already ends at $last"; exit 1; }
+            [ "$last" \< "$day" ] || { echo "::notice::the log already ends at $last"; exit; }
             gh release download "$LOG-$last" -p state.tar.gz -O - | tar -xzf - -C data
           else # a new log starts with the sample days
             git worktree add -q --detach data
@@ -66,19 +68,24 @@ jobs:
             done
             echo /state > data/.gitignore
           fi
+          echo "day=$day" >> "$GITHUB_ENV" # the steps from here on need it
 
       - name: The registries' files
+        if: env.day
         run: ./runningcode mirror fetch -date "$day" -out in || echo "::warning::a file is missing; its part of the state stays at its last intact day"
 
       - uses: actions/cache@v6
+        if: env.day
         with:
           path: cache
           key: rpki-${{ env.day }}-${{ github.run_id }}
           restore-keys: rpki-
       - name: The VRPs, from our own validator
+        if: env.day
         run: scripts/validate.sh cache in/vrps.json || echo "::warning::no VRPs today; they stay as they were last validated"
 
       - name: Add the day, sign it, check the whole log
+        if: env.day
         env:
           KEY: ${{ secrets.LOG_SIGNING_KEY }}
         run: |
@@ -93,6 +100,7 @@ jobs:
           sed -n '1,14p' "data/changes/$day.txt" 2>/dev/null || true
 
       - name: Publish the files, then the log
+        if: env.day
         run: |
           for f in in/*; do case $f in *.gz | *.bz2) ;; *) bzip2 -9 "$f" ;; esac; done
           tar -C data -czf state.tar.gz state

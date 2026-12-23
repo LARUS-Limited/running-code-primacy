@@ -22,9 +22,12 @@ import (
 )
 
 // Where the file of a day is: at the registry itself, in its archive, and at
-// another registry that mirrors it. Y is the year, D the day.
+// another registry that mirrors it. Y is the year, D the day. AFRINIC's goes to
+// the archive only when the next one comes out.
 var sources = map[string][]string{
-	"afrinic": {"https://ftp.afrinic.net/pub/stats/afrinic/Y/delegated-afrinic-extended-D",
+	"afrinic": {"https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-D",
+		"https://ftp.afrinic.net/pub/stats/afrinic/Y/delegated-afrinic-extended-D",
+		"https://ftp.ripe.net/pub/stats/afrinic/delegated-afrinic-extended-D",
 		"https://ftp.ripe.net/pub/stats/afrinic/Y/delegated-afrinic-extended-D"},
 	"apnic": {"https://ftp.apnic.net/stats/apnic/Y/delegated-apnic-extended-D.gz",
 		"https://ftp.ripe.net/pub/stats/apnic/Y/delegated-apnic-extended-D.gz"},
