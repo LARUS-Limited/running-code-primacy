@@ -166,9 +166,9 @@ docker run --rm --network none --user "$(id -u)" -v "$PWD:/w" running-code-prima
 
 ## A mirror of your own
 
-[`.github/workflows/daily.yml`](.github/workflows/daily.yml) adds a day to the log every night: it downloads the five files, runs its own validator, computes the root and the differences, signs, checks the whole log and publishes everything. The log is the branch `log`; the files behind each root are in the release of that day.
+[`.github/workflows/daily.yml`](.github/workflows/daily.yml) adds every day to the log: it downloads the five files, runs its own validator, computes the root and the differences, signs, checks the whole log and publishes everything. The log is the branch `log`; the files behind each root are in the release of that day. GitHub starts some scheduled runs hours late and leaves others out. The next runs make up for it, and `vrps-at` in an entry says when the validator ran.
 
-Fork the repository (`main` alone is enough), switch Actions on, enable the workflow `daily`, which GitHub turns off in every fork, and start it with *Run workflow*. Ten minutes later you have an independent mirror with its own history, and every night adds a day. Put a key into the secret `LOG_SIGNING_KEY` and its public half into [`OPERATORS`](OPERATORS), and it signs. On a machine of yours the same is three commands:
+Fork the repository (`main` alone is enough), switch Actions on, enable the workflow `daily`, which GitHub turns off in every fork, and start it with *Run workflow*. Ten minutes later you have an independent mirror with its own history, and every day is added to it. Put a key into the secret `LOG_SIGNING_KEY` and its public half into [`OPERATORS`](OPERATORS), and it signs. On a machine of yours the same is three commands:
 
 ```sh
 runningcode mirror fetch -date 2026-12-22 -out in
